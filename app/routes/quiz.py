@@ -1,7 +1,7 @@
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from fastapi.responses import JSONResponse
 import io
-import fitz  # PyMuPDF
+from pypdf import PdfReader
 from docx import Document
 from app.services.ai_service import ai_service
 from app.routes.auth import get_current_user
@@ -30,10 +30,10 @@ async def generate_quiz_from_file(
     try:
         # Determine Parser based on extension
         if filename.endswith(".pdf"):
-            doc = fitz.open(stream=raw_content, filetype="pdf")
-            for page in doc:
-                extracted_text += page.get_text() + " "
-            doc.close()
+            pdf_file = io.BytesIO(raw_content)
+            reader = PdfReader(pdf_file)
+            for page in reader.pages:
+                extracted_text += page.extract_text() + " "
             
         elif filename.endswith(".docx"):
             doc_file = io.BytesIO(raw_content)

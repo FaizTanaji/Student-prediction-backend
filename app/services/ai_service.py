@@ -5,7 +5,6 @@ from app.models.student import Student
 from typing import Optional
 import json
 import base64
-import fitz # PyMuPDF for PDF extraction
 import io
 
 class AIService:

@@ -1,11 +1,10 @@
 import joblib
-import pandas as pd
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler, LabelEncoder
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, classification_report
-from typing import Dict, Tuple
+from typing import Dict, Tuple, List, Any
 import os
 from app.models.student import StudentBase, PredictionResponse
 from app.config import settings
@@ -24,8 +23,8 @@ class MLService:
         ]
         self.load_model()
 
-    def encode_categorical_features(self, df: pd.DataFrame, fit: bool = False) -> pd.DataFrame:
-        """Encode categorical features"""
+    def encode_categorical_features(self, data: List[Dict[str, Any]], fit: bool = False) -> List[Dict[str, Any]]:
+        """Encode categorical features using pure Python"""
         categorical_mappings = {
             'gender': {
                 'Male': 0, 'Female': 1, 'Other': 2,
@@ -50,47 +49,51 @@ class MLService:
             'parent_education_level': 'parent_education_encoded',
             'family_income_level': 'family_income_encoded'
         }
-        
-        # Encode categorical variables with fallback to 0
-        for col, mapping in categorical_mappings.items():
-            target_col = column_to_target.get(col, f'{col}_encoded')
-            if col in df.columns:
-                df[target_col] = df[col].map(mapping).fillna(0).astype(int)
-            else:
-                df[target_col] = 0
-        
-        # Encode boolean variables with fallback to 0
+
+        # Encode boolean variables
         bool_cols = {
             'financial_aid': 'financial_aid_encoded',
             'part_time_job': 'part_time_job_encoded',
             'health_issues': 'health_issues_encoded'
         }
         
-        for col, target in bool_cols.items():
-            if col in df.columns:
-                df[target] = df[col].apply(lambda x: 1 if x is True or x == 1 or str(x).lower() == 'true' else 0)
-            else:
-                df[target] = 0
+        encoded_data = []
+        for row in data:
+            new_row = row.copy()
+            
+            # Encode categorical variables
+            for col, mapping in categorical_mappings.items():
+                target_col = column_to_target.get(col, f'{col}_encoded')
+                val = row.get(col)
+                new_row[target_col] = mapping.get(val, 0)
+            
+            # Encode boolean variables
+            for col, target in bool_cols.items():
+                val = row.get(col)
+                new_row[target] = 1 if val is True or val == 1 or str(val).lower() == 'true' else 0
+                
+            encoded_data.append(new_row)
         
-        return df
+        return encoded_data
 
-    def prepare_features(self, student_data: StudentBase) -> pd.DataFrame:
-        """Prepare features for prediction"""
+    def prepare_features(self, student_data: StudentBase) -> np.ndarray:
+        """Prepare features for prediction using pure Python and NumPy"""
         # Convert student data to dictionary
         data_dict = student_data.dict()
         
-        # Create DataFrame
-        df = pd.DataFrame([data_dict])
-        
         # Encode categorical features
-        df = self.encode_categorical_features(df)
+        encoded_list = self.encode_categorical_features([data_dict])
+        encoded_row = encoded_list[0]
         
         # Select only the features used in training and ensure no NaNs
-        df_features = df[self.feature_columns].fillna(0)
+        features = []
+        for col in self.feature_columns:
+            val = encoded_row.get(col, 0)
+            features.append(float(val) if val is not None else 0.0)
         
-        return df_features
+        return np.array([features])
 
-    def generate_sample_data(self, n_samples: int = 1000) -> pd.DataFrame:
+    def generate_sample_data(self, n_samples: int = 1000) -> List[Dict[str, Any]]:
         """Generate sample student data for training"""
         np.random.seed(42)
         
@@ -102,25 +105,25 @@ class MLService:
             student = {
                 'student_id': f'STU{i+1:04d}',
                 'name': f'Student {i+1}',
-                'age': np.random.randint(18, 25),
+                'age': int(np.random.randint(18, 25)),
                 'gender': np.random.choice(['Male', 'Female'], p=[0.5, 0.5]),
-                'current_gpa': max(0.0, min(4.0, np.random.normal(2.5 + (1-base_risk)*1.5, 0.5))),
-                'previous_gpa': max(0.0, min(4.0, np.random.normal(2.5 + (1-base_risk)*1.5, 0.5))),
-                'attendance_rate': max(0, min(100, np.random.normal(75 + (1-base_risk)*20, 15))),
+                'current_gpa': float(max(0.0, min(4.0, np.random.normal(2.5 + (1-base_risk)*1.5, 0.5)))),
+                'previous_gpa': float(max(0.0, min(4.0, np.random.normal(2.5 + (1-base_risk)*1.5, 0.5)))),
+                'attendance_rate': float(max(0, min(100, np.random.normal(75 + (1-base_risk)*20, 15)))),
                 'failed_subjects': max(0, int(np.random.poisson(base_risk * 3))),
                 'participation_activities': max(0, min(10, int(np.random.normal(5 + (1-base_risk)*3, 2)))),
                 'parent_education_level': np.random.choice([
                     'No Education', 'Primary', 'Secondary', 'High School', 
                     'Bachelor', 'Master', 'PhD'
                 ], p=[0.05, 0.1, 0.15, 0.25, 0.25, 0.15, 0.05]),
-                'financial_aid': np.random.choice([True, False], p=[0.4, 0.6]),
+                'financial_aid': bool(np.random.choice([True, False], p=[0.4, 0.6])),
                 'family_income_level': np.random.choice([
                     'Low', 'Lower-Middle', 'Middle', 'Upper-Middle', 'High'
                 ], p=[0.2, 0.25, 0.3, 0.15, 0.1]),
-                'distance_from_home': max(0, np.random.exponential(20)),
-                'study_hours_per_week': max(0, np.random.normal(15 + (1-base_risk)*10, 5)),
-                'part_time_job': np.random.choice([True, False], p=[0.3, 0.7]),
-                'health_issues': np.random.choice([True, False], p=[0.1, 0.9]),
+                'distance_from_home': float(max(0, np.random.exponential(20))),
+                'study_hours_per_week': float(max(0, np.random.normal(15 + (1-base_risk)*10, 5))),
+                'part_time_job': bool(np.random.choice([True, False], p=[0.3, 0.7])),
+                'health_issues': bool(np.random.choice([True, False], p=[0.1, 0.9])),
             }
             
             # Calculate dropout probability based on risk factors
@@ -143,7 +146,7 @@ class MLService:
             
             data.append(student)
         
-        return pd.DataFrame(data)
+        return data
 
     def train_model(self, retrain: bool = False) -> Dict:
         """Train the dropout prediction model"""
@@ -151,14 +154,21 @@ class MLService:
             return {"message": "Model already trained"}
         
         # Generate sample data
-        df = self.generate_sample_data(1000)
+        data_list = self.generate_sample_data(1000)
         
         # Encode categorical features
-        df = self.encode_categorical_features(df, fit=True)
+        encoded_data = self.encode_categorical_features(data_list, fit=True)
         
-        # Prepare features and target
-        X = df[self.feature_columns]
-        y = df['dropout']
+        # Prepare features and target as NumPy arrays
+        X_list = []
+        y_list = []
+        for row in encoded_data:
+            features = [row.get(col, 0) for col in self.feature_columns]
+            X_list.append(features)
+            y_list.append(row['dropout'])
+        
+        X = np.array(X_list)
+        y = np.array(y_list)
         
         # Split the data
         X_train, X_test, y_train, y_test = train_test_split(
@@ -190,8 +200,8 @@ class MLService:
         
         return {
             "message": "Model trained successfully",
-            "accuracy": accuracy,
-            "feature_importance": dict(zip(self.feature_columns, self.model.feature_importances_))
+            "accuracy": float(accuracy),
+            "feature_importance": dict(zip(self.feature_columns, [float(x) for x in self.model.feature_importances_]))
         }
 
     def predict_dropout(self, student_data: StudentBase) -> PredictionResponse:
@@ -200,13 +210,13 @@ class MLService:
             self.train_model()
         
         # Prepare features
-        df_features = self.prepare_features(student_data)
+        X_input = self.prepare_features(student_data)
         
         # Scale features
-        X_scaled = self.scaler.transform(df_features)
+        X_scaled = self.scaler.transform(X_input)
         
         # Make prediction
-        dropout_prob = self.model.predict_proba(X_scaled)[0][1]  # Probability of dropout (class 1)
+        dropout_prob = float(self.model.predict_proba(X_scaled)[0][1])  # Probability of dropout (class 1)
         confidence = max(dropout_prob, 1 - dropout_prob)
         
         # Determine risk level
@@ -218,7 +228,7 @@ class MLService:
             risk_level = "High"
         
         # Get feature importance for this prediction
-        feature_importance = dict(zip(self.feature_columns, self.model.feature_importances_))
+        feature_importance = dict(zip(self.feature_columns, [float(x) for x in self.model.feature_importances_]))
         
         # Calculate contributing factors
         factors = self._calculate_risk_factors(student_data, feature_importance)
